@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>フロー フィールド ベクトル パーティクル アニメ</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { background: #111827; }
+  input[type=range] { accent-color: #38bdf8; }
+  canvas { display: block; }
+</style>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen flex flex-col items-center p-4">
+<h1 class="text-2xl font-bold mb-4 text-sky-400">フロー フィールド ベクトル パーティクル アニメ</h1>
+<div class="flex flex-wrap gap-4 mb-4 items-center justify-center">
+  <label class="flex flex-col items-center gap-1 text-sm">
+    <span>パーティクル数</span>
+    <input type="range" id="countSlider" min="100" max="2000" value="500" step="50" class="w-32" aria-label="パーティクル数">
+    <span id="countVal" class="text-sky-300">500</span>
+  </label>
+  <label class="flex flex-col items-center gap-1 text-sm">
+    <span>フェード速度</span>
+    <input type="range" id="fadeSlider" min="1" max="20" value="8" class="w-28" aria-label="トレイルフェード速度">
+    <span id="fadeVal" class="text-sky-300">8</span>
+  </label>
+  <label class="flex flex-col items-center gap-1 text-sm">
+    <span>フィールド速度</span>
+    <input type="range" id="fieldSpeedSlider" min="1" max="10" value="3" class="w-28" aria-label="フィールド進化速度">
+    <span id="fieldSpeedVal" class="text-sky-300">3</span>
+  </label>
+  <label class="flex flex-col items-center gap-1 text-sm">
+    <span>カラーモード</span>
+    <select id="colorMode" class="bg-gray-800 border border-gray-600 rounded px-2 py-1 text-sm" aria-label="カラーモード選択">
+      <option value="hue">Hue Shift</option>
+      <option value="white">White</option>
+      <option value="rainbow">Rainbow</option>
+    </select>
+  </label>
+  <button id="resetBtn" class="px-4 py-2 bg-sky-600 hover:bg-sky-500 rounded font-semibold transition" aria-label="リセット">↺ Reset</button>
+  <button id="pauseBtn" class="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded font-semibold transition" aria-label="一時停止・再生">⏸ Pause</button>
+</div>
+<canvas id="canvas" class="rounded-lg border border-gray-700 max-w-full" aria-label="フローフィールドパーティクルキャンバス" role="img"></canvas>
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+function resize() {
+  const maxW = Math.min(900, window.innerWidth - 32);
+  canvas.width = maxW;
+  canvas.height = Math.round(maxW * 0.75);
+}
+resize();
+window.addEventListener('resize', () => { resize(); init(); });
+
+const countSlider = document.getElementById('countSlider');
+const countVal = document.getElementById('countVal');
+const fadeSlider = document.getElementById('fadeSlider');
+const fadeVal = document.getElementById('fadeVal');
+const fieldSpeedSlider = document.getElementById('fieldSpeedSlider');
+const fieldSpeedVal = document.getElementById('fieldSpeedVal');
+const colorMode = document.getElementById('colorMode');
+const resetBtn = document.getElementById('resetBtn');
+const pauseBtn = document.getElementById('pauseBtn');
+
+let particles = [];
+let t = 0;
+let paused = false;
+let animId = null;
+
+function noise(x, y, z) {
+  const s1 = Math.sin(x * 1.3 + y * 0.7 + z * 0.9) * 0.5;
+  const s2 = Math.sin(x * 2.7 - y * 1.4 + z * 1.1) * 0.25;
+  const s3 = Math.sin(x * 0.5 + y * 2.1 - z * 0.6) * 0.15;
+  const s4 = Math.cos(x * 1.9 + y * 1.2 + z * 0.4) * 0.1;
+  return s1 + s2 + s3 + s4;
+}
+
+function fieldAngle(x, y, time) {
+  const nx = x / canvas.width * 3;
+  const ny = y / canvas.height * 3;
+  return noise(nx, ny, time) * Math.PI * 2;
+}
+
+function randomParticle() {
+  return {
+    x: Math.random() * canvas.width,
+    y: Math.random() * canvas.height,
+    age: Math.random() * 200
+  };
+}
+
+function init() {
+  const count = parseInt(countSlider.value);
+  particles = Array.from({ length: count }, randomParticle);
+  ctx.fillStyle = '#111827';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+function getColor(x, y, mode) {
+  if (mode === 'white') return 'rgba(255,255,255,0.6)';
+  if (mode === 'rainbow') {
+    const hue = (x / canvas.width * 360 + t * 20) % 360;
+    return `hsla(${hue},90%,65%,0.7)`;
+  }
+  const hue = (t * 15 + x / canvas.width * 60) % 360;
+  return `hsla(${hue},80%,65%,0.6)`;
+}
+
+function frame() {
+  if (!paused) {
+    const fade = parseInt(fadeSlider.value);
+    const fieldSpeed = parseInt(fieldSpeedSlider.value) * 0.003;
+    const mode = colorMode.value;
+    const speed = 2.2;
+
+    ctx.fillStyle = `rgba(17,24,39,${fade * 0.008})`;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    for (const p of particles) {
+      const angle = fieldAngle(p.x, p.y, t);
+      const vx = Math.cos(angle) * speed;
+      const vy = Math.sin(angle) * speed;
+
+      const nx = p.x + vx;
+      const ny = p.y + vy;
+
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(nx, ny);
+      ctx.strokeStyle = getColor(p.x, p.y, mode);
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      p.x = nx;
+      p.y = ny;
+      p.age++;
+
+      if (p.x < 0 || p.x > canvas.width || p.y < 0 || p.y > canvas.height || p.age > 300) {
+        p.x = Math.random() * canvas.width;
+        p.y = Math.random() * canvas.height;
+        p.age = 0;
+      }
+    }
+    t += fieldSpeed;
+  }
+  animId = requestAnimationFrame(frame);
+}
+
+countSlider.addEventListener('input', () => {
+  countVal.textContent = countSlider.value;
+  const count = parseInt(countSlider.value);
+  while (particles.length < count) particles.push(randomParticle());
+  while (particles.length > count) particles.pop();
+});
+
+fadeSlider.addEventListener('input', () => { fadeVal.textContent = fadeSlider.value; });
+fieldSpeedSlider.addEventListener('input', () => { fieldSpeedVal.textContent = fieldSpeedSlider.value; });
+
+resetBtn.addEventListener('click', () => { t = 0; init(); });
+
+pauseBtn.addEventListener('click', () => {
+  paused = !paused;
+  pauseBtn.textContent = paused ? '▶ Resume' : '⏸ Pause';
+});
+
+countVal.textContent = countSlider.value;
+fadeVal.textContent = fadeSlider.value;
+fieldSpeedVal.textContent = fieldSpeedSlider.value;
+
+init();
+frame();
+</script>
+</body>
+</html>
